@@ -1,0 +1,33 @@
+services:
+  api:
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: sqlite:///./trustlens.db
+      UPLOAD_DIR: ./uploads
+      CORS_ORIGINS: http://localhost:5173
+      CELERY_ENABLED: "false"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ./backend/uploads:/app/uploads
+  worker:
+    build:
+      context: ./backend
+    command: ["celery", "-A", "app.workers.celery_app.celery_app", "worker", "--loglevel=info"]
+    environment:
+      DATABASE_URL: sqlite:///./trustlens.db
+      UPLOAD_DIR: ./uploads
+      CELERY_ENABLED: "true"
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./backend:/app
+      - ./backend/uploads:/app/uploads
+    depends_on:
+      - redis
+  redis:
+    image: redis:7.2-alpine
+    ports:
+      - "6379:6379"
