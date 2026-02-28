@@ -3,13 +3,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   CheckCircle, AlertTriangle, AlertOctagon, 
   ChevronDown, ChevronUp, FileText, Activity, 
-  Cpu, Camera, Lock, Download, Share2
+  Cpu, Lock, Download, Share2
 } from 'lucide-react';
 
 interface ForensicReportProps {
   result: {
     score: number;
     type: 'authentic' | 'suspicious' | 'manipulated';
+    confidence?: number;
   };
   file: File | null;
 }
@@ -37,7 +38,7 @@ const ForensicReport: React.FC<ForensicReportProps> = ({ result, file }) => {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <div className={`w-2 h-2 rounded-full ${result.type === 'authentic' ? 'bg-green-500' : 'bg-red-500'} animate-pulse`}></div>
-            <span className="text-xs font-mono text-slate-500 uppercase tracking-widest">Forensic Report #TL-{Math.random().toString(36).substr(2, 6).toUpperCase()}</span>
+            <span className="text-xs font-mono text-slate-500 uppercase tracking-widest">Forensic Report</span>
           </div>
           <h3 className="text-xl font-display font-bold text-white">Authenticity Verification Analysis</h3>
           <p className="text-sm text-slate-400 font-mono mt-1">
@@ -80,10 +81,10 @@ const ForensicReport: React.FC<ForensicReportProps> = ({ result, file }) => {
               <div className="w-full bg-slate-900/50 rounded-lg p-3 border border-slate-700/50 text-left">
                 <div className="flex justify-between text-xs mb-1">
                   <span className="text-slate-400">Confidence Level</span>
-                  <span className="text-white font-mono">99.8%</span>
+                  <span className="text-white font-mono">{`${Math.round(result.confidence ?? 70)}%`}</span>
                 </div>
                 <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
-                  <div className="h-full bg-brand-500 w-[99.8%]"></div>
+                  <div className="h-full bg-brand-500" style={{ width: `${Math.round(result.confidence ?? 70)}%` }}></div>
                 </div>
               </div>
             </div>
@@ -230,17 +231,19 @@ const ForensicReport: React.FC<ForensicReportProps> = ({ result, file }) => {
                   className="border-t border-slate-700/50 p-4"
                 >
                   <div className="h-32 bg-slate-950 rounded border border-slate-800 relative overflow-hidden flex items-end justify-between px-2 pb-0 pt-4 gap-1">
-                     {/* Fake Spectral Graph */}
-                     {Array.from({ length: 40 }).map((_, i) => (
-                       <div 
-                         key={i} 
-                         className="w-full bg-brand-500/20 hover:bg-brand-500/50 transition-colors rounded-t-sm"
-                         style={{ 
-                           height: `${Math.random() * (result.type === 'authentic' ? 30 : 80) + 10}%`,
-                           opacity: Math.random() * 0.5 + 0.5
-                         }}
-                       ></div>
-                     ))}
+                     {Array.from({ length: 40 }).map((_, i) => {
+                       const base = result.type === 'authentic' ? 0.25 : 0.8;
+                       const amp = (Math.sin(i * 0.3 + result.score / 10) + 1) / 2;
+                       const h = 10 + (base * 80) * amp;
+                       const op = 0.7;
+                       return (
+                         <div
+                           key={i}
+                           className="w-full bg-brand-500/20 hover:bg-brand-500/50 transition-colors rounded-t-sm"
+                           style={{ height: `${h}%`, opacity: op }}
+                         ></div>
+                       );
+                     })}
                   </div>
                   <p className="text-xs text-slate-500 mt-2">
                     {result.type === 'authentic' 

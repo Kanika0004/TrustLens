@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Tuple
 from fastapi import UploadFile
 from PIL import Image
+from PIL import ImageOps
 import imagehash
 from .config import get_settings
 
@@ -42,13 +43,39 @@ def compute_phash(image_path: str) -> str:
     return str(imagehash.phash(image))
 
 
+def detect_magic_bytes(image_path: str) -> str:
+    with open(image_path, "rb") as file:
+        header = file.read(16)
+    if header.startswith(b"\xFF\xD8\xFF"):
+        return "JPEG"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "PNG"
+    if header.startswith(b"RIFF") and b"WEBP" in header[8:16]:
+        return "WEBP"
+    if header.startswith(b"II*\x00") or header.startswith(b"MM\x00*"):
+        return "TIFF"
+    raise ValueError("Unrecognized image format")
+
+
 def validate_image_format(image_path: str) -> str:
+    detected = detect_magic_bytes(image_path)
     image = Image.open(image_path)
     image.verify()
     image = Image.open(image_path)
     if not image.format:
         raise ValueError("Unrecognized image format")
-    return image.format.upper()
+    return detected
+
+
+def get_image_properties(image_path: str) -> dict:
+    image = Image.open(image_path)
+    image = ImageOps.exif_transpose(image)
+    return {
+        "width": image.width,
+        "height": image.height,
+        "color_mode": image.mode,
+        "format": image.format,
+    }
 
 
 def cleanup_expired_uploads() -> int:

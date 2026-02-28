@@ -1,6 +1,5 @@
-import React from 'react';
 import { motion } from 'framer-motion';
-import { ShieldCheck, PlayCircle, ArrowRight, ScanLine, Binary, Fingerprint } from 'lucide-react';
+import { ShieldCheck, PlayCircle, ArrowRight, Binary, Fingerprint } from 'lucide-react';
 
 const Hero = () => {
   return (

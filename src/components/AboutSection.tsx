@@ -1,4 +1,3 @@
-import React from 'react';
 import { Fingerprint, Lock, Search, Database } from 'lucide-react';
 
 const AboutSection = () => {

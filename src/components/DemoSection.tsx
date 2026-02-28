@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { ArrowLeftRight, CheckCircle, AlertTriangle, AlertOctagon, Eye, Search, Lock } from 'lucide-react';
+import { ArrowLeftRight, Search, Lock } from 'lucide-react';
 
 const DemoSection = () => {
   const [sliderPosition, setSliderPosition] = useState(50);

@@ -6,8 +6,8 @@ pydantic-settings==2.4.0
 python-multipart==0.0.9
 pillow==10.4.0
 imagehash==4.3.1
-numpy==2.0.1
-opencv-python==4.10.0.84
+numpy==2.3.5
+opencv-python==4.11.0.86
 celery==5.4.0
 redis==5.0.8
 pytest==8.3.2

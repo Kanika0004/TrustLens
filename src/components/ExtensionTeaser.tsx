@@ -1,8 +1,6 @@
-import React from "react";
 import postImg from "../assets/extension-post.png";
 import { motion } from "framer-motion";
 import {
-  Chrome,
   Shield,
   CheckCircle,
   MoreHorizontal,

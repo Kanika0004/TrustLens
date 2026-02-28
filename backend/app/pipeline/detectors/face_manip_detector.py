@@ -8,6 +8,12 @@ class FaceManipulationDetector:
     name: str = "heuristic-face-manipulation"
     version: str = "1.0-lite"
 
+    def load_model(self) -> None:
+        return None
+
+    def predict(self, image: Image.Image) -> dict:
+        return self.run(image)
+
     def run(self, image: Image.Image) -> dict:
         gray = image.convert("L")
         blurred = gray.filter(ImageFilter.GaussianBlur(radius=2))

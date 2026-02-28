@@ -24,6 +24,10 @@ def create_app() -> FastAPI:
         ensure_upload_dir()
         Base.metadata.create_all(bind=engine)
 
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
     return app
 
 

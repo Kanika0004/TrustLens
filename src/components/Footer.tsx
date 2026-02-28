@@ -1,4 +1,3 @@
-import React from 'react';
 import { Github, Twitter, Linkedin, Shield } from 'lucide-react';
 
 const Footer = () => {

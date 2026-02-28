@@ -13,12 +13,16 @@ class ReportResponse(BaseModel):
     sha256: str
     phash: str
     processing_time_ms: int
+    image_properties: dict
     model_versions: list[dict]
     summary: dict
     model_results: dict
     forensic_signals: dict
     evidence: dict
+    artifacts: dict
     recommended_actions: list[str]
+    signed_by: str
+    model_config = {"protected_namespaces": ()}
 
 
 class HistoryItem(BaseModel):
@@ -35,5 +39,7 @@ class HistoryDetail(BaseModel):
     id: str
     created_at: datetime
     status: str
+    progress: int | None = None
+    stage_message: str | None = None
     error_message: str | None
     report: dict | None

@@ -10,9 +10,11 @@ def process_verification(db: Session, job_id: str, source_url: str | None, user_
     verification = get_verification(db, job_id)
     if not verification:
         return
-    update_verification_status(db, job_id, "running")
+    update_verification_status(db, job_id, "running", progress=5, stage_message="Queued for analysis")
     try:
+        update_verification_status(db, job_id, "running", progress=10, stage_message="Computing hashes")
         phash = compute_phash(verification.file_path)
+        update_verification_status(db, job_id, "running", progress=20, stage_message="Running detection pipeline")
         report = run_pipeline(
             job_id=job_id,
             file_path=verification.file_path,
@@ -24,6 +26,13 @@ def process_verification(db: Session, job_id: str, source_url: str | None, user_
             source_url=source_url,
             user_notes=user_notes,
             pipeline_version="1.0-mvp",
+            progress_callback=lambda progress, message: update_verification_status(
+                db,
+                job_id,
+                "running",
+                progress=progress,
+                stage_message=message,
+            ),
         )
         summary = report["summary"]
         update_verification_report(
@@ -34,6 +43,7 @@ def process_verification(db: Session, job_id: str, source_url: str | None, user_
             verdict=summary["verdict"],
             confidence=summary["confidence"],
             phash=phash,
+            artifact_paths=report.get("artifacts"),
         )
     except Exception as exc:
-        update_verification_status(db, job_id, "failed", str(exc))
+        update_verification_status(db, job_id, "failed", progress=100, error_message=str(exc))

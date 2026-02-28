@@ -29,6 +29,10 @@ Environment variables
 - CELERY_BROKER_URL
 - CELERY_RESULT_BACKEND
 - LITE_MODE (default false)
+- ENABLE_PROVENANCE (default true)
+- ENABLE_FORENSICS (default true)
+- ENABLE_MODELS (default true)
+- ENABLE_SPLICING (default true)
 
 ## Docker Compose
 
@@ -41,6 +45,9 @@ docker compose up --build
 - POST /api/v1/verify/image
 - GET /api/v1/verify/status/{job_id}
 - GET /api/v1/verify/report/{job_id}
+- POST /api/v1/analyze
+- GET /api/v1/analyze/{job_id}/status
+- GET /api/v1/analyze/{job_id}/result
 - GET /api/v1/history
 - GET /api/v1/history/{id}
 
@@ -58,6 +65,13 @@ docker compose up --build
   "sha256": "a1d9d9bf4cc0fd1d1a13dfc0de7e184d1fb1df8962fa31c1b7a1e03e0f3e7b0a",
   "phash": "f0f0f0f0f0f0f0f0",
   "processing_time_ms": 182,
+  "image_properties": {
+    "width": 512,
+    "height": 512,
+    "color_mode": "RGB",
+    "format": "PNG",
+    "metadata_completeness": 0.0
+  },
   "model_versions": [
     { "name": "opencv-haar-face-detector", "version": "4.x" },
     { "name": "heuristic-face-manipulation", "version": "1.0-lite" },
@@ -88,22 +102,31 @@ docker compose up --build
       "date_time": null,
       "gps_present": false
     },
-    "ela_stats": { "quality": 90, "mean": 3.1, "variance": 2.9, "max": 18.0 },
-    "noise_consistency_score": 0.42,
-    "resampling_score": 0.11,
-    "splice_indicator_score": 0.07
+    "provenance": { "provenance_status": "absent", "notes": ["No provenance markers detected"] },
+    "ela": { "signal_strength": 0.12, "finding": "compression artifacts analyzed", "evidence": { "quality": 90 } },
+    "compression": { "signal_strength": 0.08, "finding": "jpeg block artifact consistency check" },
+    "noise": { "signal_strength": 0.42, "finding": "noise residual consistency check" },
+    "resampling": { "signal_strength": 0.11, "finding": "resampling periodicity check" },
+    "splicing": { "signal_strength": 0.07, "finding": "copy-move/splicing hint check" },
+    "sharpness": { "signal_strength": 0.15, "finding": "local sharpness variance check" }
   },
   "evidence": {
     "weights": { "model": 0.5, "forensic": 0.3, "metadata": 0.2 },
+    "contributions": { "model": 0.1, "forensic": 0.05, "metadata": 0.02, "provenance": -0.01 },
     "thresholds": { "deepfake_flag": 0.6, "synthetic_flag": 0.6, "forensic_flag": 0.6 },
     "notes": [],
     "limitations": ["No face detected, face manipulation model not applied"]
+  },
+  "artifacts": {
+    "ela_heatmap_path": null,
+    "compression_map_path": null
   },
   "recommended_actions": [
     "Verify with original source",
     "Request higher-resolution file",
     "Cross-check with reverse image search"
-  ]
+  ],
+  "signed_by": "TrustLens Secure Enclave"
 }
 ```
 

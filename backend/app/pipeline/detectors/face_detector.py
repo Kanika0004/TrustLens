@@ -15,6 +15,12 @@ class FaceDetector:
     name: str = "opencv-haar-face-detector"
     version: str = "4.x"
 
+    def load_model(self) -> None:
+        return None
+
+    def predict(self, image: Image.Image) -> dict:
+        return self.run(image)
+
     def run(self, image: Image.Image) -> dict:
         if cv2 is None:
             return {"faces": [], "error": "opencv not available"}

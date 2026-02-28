@@ -8,6 +8,12 @@ class SyntheticImageDetector:
     name: str = "heuristic-synthetic-detector"
     version: str = "1.0-lite"
 
+    def load_model(self) -> None:
+        return None
+
+    def predict(self, image: Image.Image) -> dict:
+        return self.run(image)
+
     def run(self, image: Image.Image) -> dict:
         gray = image.convert("L")
         edges = gray.filter(ImageFilter.FIND_EDGES)

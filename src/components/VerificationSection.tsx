@@ -1,7 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState, useRef } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { motion, AnimatePresence } from 'framer-motion';
-import { UploadCloud, FileImage, X, Shield, Scan, Eye, EyeOff, Check, ArrowRight } from 'lucide-react';
+import { UploadCloud, FileImage, Shield, Scan, ArrowRight } from 'lucide-react';
+import { pingBackend, uploadForAnalysis, pollStatus, fetchResult } from '../api/analyze';
 import ForensicReport from './ForensicReport';
 
 const VerificationSection = () => {
@@ -9,9 +10,16 @@ const VerificationSection = () => {
   const [status, setStatus] = useState<'idle' | 'scanning' | 'analyzing' | 'complete'>('idle');
   const [progress, setProgress] = useState(0);
   const [analysisStep, setAnalysisStep] = useState(0);
-  const [result, setResult] = useState<{ score: number; type: 'authentic' | 'suspicious' | 'manipulated' } | null>(null);
+  const [result, setResult] = useState<{ score: number; type: 'authentic' | 'suspicious' | 'manipulated'; confidence?: number } | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(false);
-  const [isDemo, setIsDemo] = useState(false);
+  const pollRef = useRef<number | null>(null);
+  const stepRef = useRef<number | null>(null);
+  const simProgRef = useRef<number | null>(null);
+  const timeoutRef = useRef<number | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/tiff'];
+  const maxSizeMB = 25;
 
   const analysisSteps = [
     "Initializing Secure Environment...",
@@ -25,12 +33,19 @@ const VerificationSection = () => {
   const onDrop = useCallback((acceptedFiles: File[]) => {
     if (acceptedFiles?.length > 0) {
       setFile(acceptedFiles[0]);
+      try {
+        const url = URL.createObjectURL(acceptedFiles[0]);
+        setPreviewUrl(url);
+      } catch {
+        setPreviewUrl(null);
+      }
       setStatus('idle');
       setResult(null);
       setProgress(0);
       setAnalysisStep(0);
       setShowHeatmap(false);
-      setIsDemo(false);
+      setErrorMessage(null);
+      // Wait for explicit user action to start scanning
     }
   }, []);
 
@@ -42,54 +57,214 @@ const VerificationSection = () => {
     disabled: status === 'scanning' || status === 'analyzing'
   });
 
-  const simulateAnalysis = (isFake: boolean = false) => {
+  const startBackendAnalysis = async () => {
+    if (!file) return;
+    setErrorMessage(null);
+    if (file.size === 0) {
+      setErrorMessage('The selected file is empty. Please choose a valid image.');
+      setStatus('idle');
+      return;
+    }
+    if (!allowedMimes.includes(file.type)) {
+      setErrorMessage('Unsupported file format. Allowed: JPG, PNG, WEBP, TIFF.');
+      setStatus('idle');
+      return;
+    }
+    if (file.size > maxSizeMB * 1024 * 1024) {
+      setErrorMessage(`File too large. Max allowed size is ${maxSizeMB} MB.`);
+      setStatus('idle');
+      return;
+    }
     setStatus('scanning');
     setProgress(0);
     setAnalysisStep(0);
-    
-    // Simulate progressive scanning steps
-    let step = 0;
-    const stepInterval = setInterval(() => {
-      if (step < analysisSteps.length - 1) {
-        step++;
-        setAnalysisStep(step);
+    setShowHeatmap(false);
+    setResult(null);
+    if (stepRef.current) {
+      window.clearInterval(stepRef.current);
+      stepRef.current = null;
+    }
+    if (simProgRef.current) {
+      window.clearInterval(simProgRef.current);
+      simProgRef.current = null;
+    }
+    if (timeoutRef.current) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    let stepLocal = 0;
+    stepRef.current = window.setInterval(() => {
+      if (stepLocal < analysisSteps.length - 1) {
+        stepLocal += 1;
+        setAnalysisStep(stepLocal);
       }
-    }, 800);
-
-    const interval = setInterval(() => {
-      setProgress(prev => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          clearInterval(stepInterval);
-          setStatus('analyzing');
-          
-          setTimeout(() => {
-            const score = isFake ? 12 : 98;
-            setResult({
-              score,
-              type: isFake ? 'manipulated' : 'authentic'
-            });
-            setStatus('complete');
-            if (isFake) setShowHeatmap(true);
-          }, 1000);
-          return 100;
-        }
-        return prev + 1.5; // Slower, more realistic progress
+    }, 900);
+    simProgRef.current = window.setInterval(() => {
+      setProgress((prev) => {
+        const next = Math.min(prev + 1.2, 95);
+        return next;
       });
-    }, 50);
+    }, 60);
+    timeoutRef.current = window.setTimeout(() => {
+      if (pollRef.current) {
+        window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+      if (stepRef.current) {
+        window.clearInterval(stepRef.current);
+        stepRef.current = null;
+      }
+      if (simProgRef.current) {
+        window.clearInterval(simProgRef.current);
+        simProgRef.current = null;
+      }
+      setErrorMessage('Analysis timed out. Please try again with a different image or retry later.');
+      setStatus('idle');
+    }, 60000);
+    try {
+      const ping = await pingBackend(5000);
+      if (!ping.ok) {
+        if (stepRef.current) {
+          window.clearInterval(stepRef.current);
+          stepRef.current = null;
+        }
+        if (simProgRef.current) {
+          window.clearInterval(simProgRef.current);
+          simProgRef.current = null;
+        }
+        setErrorMessage('Backend is reachable but returned an error. Please retry.');
+        setStatus('idle');
+        return;
+      }
+      const resp = await uploadForAnalysis(file, 15000);
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data && data.job_id) {
+        if (pollRef.current) {
+          window.clearInterval(pollRef.current);
+          pollRef.current = null;
+        }
+        pollRef.current = window.setInterval(async () => {
+          try {
+            const s = await pollStatus(data.job_id, 8000);
+            const sj = await s.json().catch(() => null);
+            if (s.ok && sj) {
+              const backendProgress = typeof sj.progress === 'number' ? sj.progress : 0;
+              setProgress((prev) => Math.max(prev, backendProgress));
+              const msg = (sj.message || '').toLowerCase();
+              if (msg.includes('hash')) setAnalysisStep(1);
+              else if (msg.includes('metadata')) setAnalysisStep(2);
+              else if (msg.includes('face') || msg.includes('synthetic') || msg.includes('detector')) setAnalysisStep(3);
+              else if (msg.includes('forensic')) setAnalysisStep(4);
+              else if (msg.includes('report')) setAnalysisStep(5);
+              if (sj.status === 'complete') {
+                setStatus('analyzing');
+                const r = await fetchResult(data.job_id, 10000);
+                const rj = await r.json().catch(() => null);
+                if (r.ok && rj && rj.summary) {
+                  const score: number = Math.round(rj.summary.trust_score || 0);
+                  const verdict: string = rj.summary.verdict || '';
+                  const confLabel: string = rj.summary.confidence || '';
+                  const confPct = confLabel === 'high' ? 95 : confLabel === 'medium' ? 70 : 40;
+                  const type: 'authentic' | 'suspicious' | 'manipulated' =
+                    verdict.toLowerCase().includes('manipulated')
+                      ? 'manipulated'
+                      : verdict.toLowerCase().includes('suspicious')
+                      ? 'suspicious'
+                      : 'authentic';
+                  setResult({ score, type, confidence: confPct });
+                  setStatus('complete');
+                  setShowHeatmap(type !== 'authentic');
+                } else {
+                  setStatus('complete');
+                }
+                setProgress(100);
+                if (pollRef.current) {
+                  window.clearInterval(pollRef.current);
+                  pollRef.current = null;
+                }
+                if (stepRef.current) {
+                  window.clearInterval(stepRef.current);
+                  stepRef.current = null;
+                }
+                if (simProgRef.current) {
+                  window.clearInterval(simProgRef.current);
+                  simProgRef.current = null;
+                }
+                if (timeoutRef.current) {
+                  window.clearTimeout(timeoutRef.current);
+                  timeoutRef.current = null;
+                }
+              } else if (sj.status === 'failed') {
+                if (pollRef.current) {
+                  window.clearInterval(pollRef.current);
+                  pollRef.current = null;
+                }
+                if (stepRef.current) {
+                  window.clearInterval(stepRef.current);
+                  stepRef.current = null;
+                }
+                if (simProgRef.current) {
+                  window.clearInterval(simProgRef.current);
+                  simProgRef.current = null;
+                }
+                setErrorMessage(sj.error_message || 'Analysis failed. Please try another file.');
+                setStatus('idle');
+                if (timeoutRef.current) {
+                  window.clearTimeout(timeoutRef.current);
+                  timeoutRef.current = null;
+                }
+              }
+            } else {
+              setErrorMessage('Status polling failed. Check backend availability.');
+            }
+          } catch {
+            setErrorMessage('Network error during analysis. Please retry.');
+          }
+        }, 800);
+      } else {
+        if (stepRef.current) {
+          window.clearInterval(stepRef.current);
+          stepRef.current = null;
+        }
+        if (simProgRef.current) {
+          window.clearInterval(simProgRef.current);
+          simProgRef.current = null;
+        }
+        setStatus('idle');
+        const reason = (data && (data.detail || data.message)) || `Upload failed (status ${resp.status}). Ensure image type and size are supported.`;
+        setErrorMessage(typeof reason === 'string' ? reason : 'Upload failed.');
+        if (timeoutRef.current) {
+          window.clearTimeout(timeoutRef.current);
+          timeoutRef.current = null;
+        }
+      }
+    } catch {
+      if (stepRef.current) {
+        window.clearInterval(stepRef.current);
+        stepRef.current = null;
+      }
+      if (simProgRef.current) {
+        window.clearInterval(simProgRef.current);
+        simProgRef.current = null;
+      }
+      setStatus('idle');
+      setErrorMessage('Backend unavailable. Start API server: uvicorn app.main:app --reload --host 0.0.0.0 --port 8000');
+      if (timeoutRef.current) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+    }
   };
 
   const startVerification = () => {
     if (!file) return;
-    simulateAnalysis(Math.random() > 0.5); 
+    startBackendAnalysis();
   };
 
   const loadDemo = (type: 'authentic' | 'fake') => {
     const demoFile = new File([""], type === 'authentic' ? "verified_journalism_photo.jpg" : "deepfake_political_image.png", { type: "image/jpeg" });
     setFile(demoFile);
-    setIsDemo(true);
-    // Auto-start analysis for demo feel
-    setTimeout(() => simulateAnalysis(type === 'fake'), 500);
+    setTimeout(() => startBackendAnalysis(), 500);
   };
 
   const resetVerification = () => {
@@ -99,7 +274,35 @@ const VerificationSection = () => {
     setProgress(0);
     setAnalysisStep(0);
     setShowHeatmap(false);
-    setIsDemo(false);
+    setErrorMessage(null);
+    if (previewUrl) {
+      try {
+        URL.revokeObjectURL(previewUrl);
+      } catch {
+        setPreviewUrl(null);
+      }
+    }
+    setPreviewUrl(null);
+    if (pollRef.current) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    if (stepRef.current) {
+      window.clearInterval(stepRef.current);
+      stepRef.current = null;
+    }
+    if (simProgRef.current) {
+      window.clearInterval(simProgRef.current);
+      simProgRef.current = null;
+    }
+    if (timeoutRef.current) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    if (pollRef.current) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
   };
 
   return (
@@ -153,6 +356,23 @@ const VerificationSection = () => {
               </span>
             </div>
           </div>
+
+          {errorMessage && (
+            <div className="px-6 py-3 bg-red-900/30 border-t border-red-800 text-red-300 text-sm font-mono flex items-center justify-between">
+              <span>{errorMessage}</span>
+              <button
+                onClick={() => {
+                  setErrorMessage(null);
+                  if (file) {
+                    startBackendAnalysis();
+                  }
+                }}
+                className="px-3 py-1 bg-red-700/60 hover:bg-red-600 text-white rounded-md text-xs border border-red-500/50"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           <div className="p-1">
             <div className="bg-slate-900 rounded-xl overflow-hidden min-h-[600px] relative flex flex-col">
@@ -221,9 +441,19 @@ const VerificationSection = () => {
                     className="flex-grow flex flex-col items-center justify-center p-8"
                   >
                     <div className="w-full max-w-4xl bg-slate-800/50 rounded-2xl border border-slate-700 p-8 flex flex-col md:flex-row gap-8 items-center">
-                      <div className="w-full md:w-1/2 aspect-video bg-slate-950 rounded-xl border border-slate-700 flex items-center justify-center relative overflow-hidden group">
-                        <FileImage className="w-20 h-20 text-slate-700" />
-                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <div className="w-full md:w-1/2 aspect-video bg-slate-950 rounded-xl border border-slate-700 relative overflow-hidden group">
+                        {previewUrl ? (
+                          <img
+                            src={previewUrl}
+                            alt="Uploaded preview"
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="absolute inset-0 flex items-center justify-center">
+                            <FileImage className="w-20 h-20 text-slate-700" />
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                            <p className="text-white font-mono text-sm">PREVIEW MODE</p>
                         </div>
                       </div>
@@ -279,9 +509,17 @@ const VerificationSection = () => {
                     <div className="w-full grid grid-cols-1 lg:grid-cols-3 gap-8">
                       {/* Visual Scanner */}
                       <div className="lg:col-span-2 relative aspect-video bg-slate-950 rounded-xl overflow-hidden border border-brand-500/30 shadow-[0_0_50px_-15px_rgba(14,165,233,0.2)]">
-                        <div className="absolute inset-0 opacity-20 flex items-center justify-center">
-                           <FileImage className="w-32 h-32 text-slate-600" />
-                        </div>
+                        {previewUrl ? (
+                          <img
+                            src={previewUrl}
+                            alt="Uploaded preview"
+                            className="absolute inset-0 w-full h-full object-cover opacity-80"
+                          />
+                        ) : (
+                          <div className="absolute inset-0 opacity-20 flex items-center justify-center">
+                            <FileImage className="w-32 h-32 text-slate-600" />
+                          </div>
+                        )}
                         
                         {/* Grid & Scanline */}
                         <div className="absolute inset-0 bg-[linear-gradient(rgba(14,165,233,0.1)_1px,transparent_1px),linear-gradient(90deg,rgba(14,165,233,0.1)_1px,transparent_1px)] bg-[size:40px_40px]"></div>
@@ -307,6 +545,9 @@ const VerificationSection = () => {
                             </motion.div>
                           )}
                         </AnimatePresence>
+                        <div className="absolute top-4 left-4 z-20 bg-black/50 backdrop-blur-md px-3 py-1 rounded-full text-xs font-mono text-white border border-white/10">
+                          SCANNING PREVIEW
+                        </div>
                       </div>
 
                       {/* Analysis Log */}
